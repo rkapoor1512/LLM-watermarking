@@ -50,15 +50,15 @@ def generate(prompt: str, max_tokens: int, temperature: float, mode: str, key: s
 # Detection callback
 # ---------------------------------------------------------------------------
 
-def detect(key: str, prompt: str, text: str, scheme: str) -> str:
+def detect(key: str, text: str, scheme: str) -> str:
     """Run watermark detection on the given text."""
     key_bytes = key.encode("utf-8") if key else b"default-key"
 
     try:
         if scheme == "Gumbel (Aaronson)":
-            result = detect_gumbel(text, tokenizer, key_bytes, prompt=prompt, model=model, device=device)
+            result = detect_gumbel(text, tokenizer, key_bytes, model=model, device=device)
         else:
-            result = detect_green_red(text, tokenizer, key_bytes, prompt=prompt)
+            result = detect_green_red(text, tokenizer, key_bytes)
 
         lines = []
         for k, v in result.items():
@@ -170,11 +170,6 @@ Higher (e.g. 1.5) → more creative but less coherent text. 1.0 is the standard 
                         type="password",
                         placeholder="Enter the same key used during generation",
                     )
-                    det_prompt = gr.Textbox(
-                        label="Prompt",
-                        placeholder="Original prompt used for generation",
-                        lines=3,
-                    )
                     det_text = gr.Textbox(
                         label="Generated Text",
                         placeholder="Paste the generated text to analyze …",
@@ -192,7 +187,7 @@ Higher (e.g. 1.5) → more creative but less coherent text. 1.0 is the standard 
 
             det_btn.click(
                 fn=detect,
-                inputs=[det_key, det_prompt, det_text, det_scheme],
+                inputs=[det_key, det_text, det_scheme],
                 outputs=det_output,
             )
 

@@ -100,7 +100,76 @@ def detect_gumbel(text: str, tokenizer, key: bytes, prompt: str = "", model=None
 def detect_green_red(text: str, tokenizer, key: bytes, prompt: str = "") -> dict:
     """Score text for Kirchenbauer green-red watermark presence.
 
+    For each token w_t in the generated text, replays the same HMAC-seeded PRNG
+    used during generation to reconstruct the green/red partition, then checks
+    whether w_t landed in the green list (u[w_t] < 0.5).
+
+    Theory
+    ------
+    Under H₀ (no watermark): each token is green with probability 0.5
+        → green_count ~ Binomial(T, 0.5)
+        → z = (green_count - T/2) / sqrt(T/4)  ~  N(0, 1)
+
+    Under H₁ (watermarked): green tokens are upweighted by delta, so
+    green_count is biased high → z >> 0.
+
+    Args:
+        text: The generated text to analyze (just the generated part, not the prompt).
+        tokenizer: The model's tokenizer.
+        key: Secret key bytes used during watermarked generation.
+        prompt: Unused (kept for API compatibility).
+
     Returns:
-        Dict with keys: score, p_value, num_green, num_total, is_watermarked
+        Dict with keys: verdict, is_watermarked, z_score, p_value, num_green, num_total.
     """
-    raise NotImplementedError("Will be implemented in Phase 3")
+    vocab_size = len(tokenizer)
+    token_ids = tokenizer.encode(text, add_special_tokens=False)
+    T = len(token_ids)
+
+    if T == 0:
+        return {
+            "verdict": "Text is too short to analyze",
+            "is_watermarked": False,
+            "z_score": 0.0,
+            "p_value": "1.00e+00",
+            "num_green": 0,
+            "num_total": 0,
+        }
+
+    num_green = 0
+
+    for t, w_t in enumerate(token_ids):
+        # Mirror the context logic in green_red_watermark_fn:
+        # context = the single immediately-preceding generated token.
+        # The first generated token has no predecessor → b'\x00\x00\x00\x00'.
+        if t == 0:
+            prev_bytes = b'\x00\x00\x00\x00'
+        else:
+            prev_bytes = token_ids[t - 1].to_bytes(4, 'big')
+
+        # Replay the PRNG seeding from watermark_greenred.py
+        h = hmac.new(key, prev_bytes, hashlib.sha256).digest()
+        seed = int.from_bytes(h[:8], 'big')
+
+        rng = np.random.default_rng(seed)
+        byte_block = rng.bytes(vocab_size * 8)
+        u_np = np.frombuffer(byte_block, dtype=np.uint64).astype(np.float64) / 2**64
+
+        # Token is green if its pseudorandom score is below 0.5
+        if u_np[w_t] < 0.5:
+            num_green += 1
+
+    # One-proportion z-test: H₀ is p_green = 0.5
+    z_score = (num_green - T * 0.5) / math.sqrt(T * 0.25)
+    p_value = float(norm.sf(z_score))
+
+    is_watermarked = z_score > 4.0
+
+    return {
+        "verdict": "Watermarked (Kirchenbauer green-red)" if is_watermarked else "Not watermarked",
+        "is_watermarked": is_watermarked,
+        "z_score": round(z_score, 3),
+        "p_value": f"{p_value:.2e}",
+        "num_green": num_green,
+        "num_total": T,
+    }

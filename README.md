@@ -37,3 +37,17 @@ Both the baseline sampler and the two watermark functions apply top-k
 before sampling. This shrinks the effective vocabulary at each step and is
 applied identically in all three modes so that the watermarked and
 unwatermarked outputs are comparable.
+
+Pseudorandom Seeding:
+This procedure uses only the immediately preceding generated
+token as context (not the full prompt or generation history). This is a
+deliberate simplification relative to Aaronson's original proposal, which
+conditions on the full token history. The single-token context is cheaper
+to compute and sufficient for a proof-of-concept, but reduces security:
+an adversary who knows the key and the previous token can predict the
+entire u vector and selectively insert tokens that evade detection.
+
+Hyperparameters: 
+For the green-red scheme, we use a green-list fraction $\gamma = 0.5$ and a
+logit bias $\delta = 2.0$ added to all green-list logits before softmax.
+
